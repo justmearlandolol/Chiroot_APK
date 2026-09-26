@@ -1,0 +1,61 @@
+plugins {
+    id 'com.android.application'
+}
+
+def keystoreFile = rootProject.file('keystore.properties')
+def keystore = new Properties()
+if (keystoreFile.exists()) {
+    keystoreFile.withReader('UTF-8') { keystore.load(it) }
+} else if (gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }) {
+    logger.warn('keystore.properties tidak ada: APK ditandatangani pakai kunci bawaan app/chiroot-default.jks.')
+}
+
+def runNumber = providers.environmentVariable('GITHUB_RUN_NUMBER').getOrElse('0').trim().toInteger()
+
+base {
+    archivesName = 'Chiroot'
+}
+
+android {
+    namespace = 'com.chiroot.app'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = 'com.chiroot.app'
+        minSdk = 24
+        targetSdk = 36
+        versionCode = 1 + runNumber
+        versionName = (runNumber > 0 ? '1.0.' + runNumber : '1.0')
+    }
+
+    signingConfigs {
+        release {
+            if (keystoreFile.exists()) {
+                storeFile = rootProject.file(keystore.getProperty('storeFile')?.trim())
+                storePassword = keystore.getProperty('storePassword')?.trim()
+                keyAlias = keystore.getProperty('keyAlias')?.trim()
+                keyPassword = keystore.getProperty('keyPassword')?.trim()
+            } else {
+                storeFile = file('chiroot-default.jks')
+                storePassword = 'chiroot'
+                keyAlias = 'chiroot'
+                keyPassword = 'chiroot'
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig = signingConfigs.release
+        }
+        release {
+            minifyEnabled = false
+            signingConfig = signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+}
