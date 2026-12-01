@@ -182,8 +182,8 @@ public final class WebMedia {
                 cameraUri = uriFor(cameraFile);
                 Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
                         .putExtra(MediaStore.EXTRA_OUTPUT, cameraUri)
-                        .setClipData(ClipData.newRawUri("Foto", cameraUri))
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                intent.setClipData(ClipData.newRawUri("Foto", cameraUri));
                 activity.startActivityForResult(intent, CAMERA_REQUEST);
             } catch (Exception e) {
                 clearCamera(true);
