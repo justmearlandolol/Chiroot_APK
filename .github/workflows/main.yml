@@ -57,7 +57,11 @@ jobs:
         run: |
           sed -i 's/\r$//' gradlew
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace
+          set -o pipefail
+          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/chiroot-build.log" || {
+            python3 -c 'import os; s=open(os.environ["RUNNER_TEMP"]+"/chiroot-build.log").read()[:24000]; print("::error::"+s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'
+            exit 1
+          }
 
       - name: Siapkan Chiroot.apk
         run: |
