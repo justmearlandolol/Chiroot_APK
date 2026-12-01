@@ -3,7 +3,6 @@ package com.chiroot.app;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
-import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.res.ColorStateList;
@@ -25,7 +24,6 @@ import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
-import android.webkit.MimeTypeMap;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
 import android.webkit.ValueCallback;
@@ -42,24 +40,19 @@ import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 public class AdminActivity extends Activity {
 
     static final int PAPER = 0xFFF7F3E9;
     static final int INK = 0xFF1A1A1A;
-    static final int REQ_FILE = 4201;
     static final int DIALOG_THEME = android.R.style.Theme_Material_Light_Dialog_Alert;
 
     final Handler ui = new Handler(Looper.getMainLooper());
     FrameLayout root;
     WebView web;
     ProgressBar loading;
-    ValueCallback<Uri[]> fileCallback;
+    WebMedia media;
     Object backCallback;
     boolean authPending;
     volatile String userAgent;
@@ -115,10 +108,7 @@ public class AdminActivity extends Activity {
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((OnBackInvokedCallback) backCallback);
             backCallback = null;
         }
-        if (fileCallback != null) {
-            fileCallback.onReceiveValue(null);
-            fileCallback = null;
-        }
+        if (media != null) media.close();
         if (web != null) {
             root.removeView(web);
             web.stopLoading();
@@ -163,7 +153,9 @@ public class AdminActivity extends Activity {
     }
 
     void buildWebView() {
+        if (media != null) media.close();
         web = new WebView(this);
+        media = new WebMedia(this, web);
         web.setBackgroundColor(PAPER);
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         WebSettings s = web.getSettings();
@@ -324,49 +316,15 @@ public class AdminActivity extends Activity {
         ui.post(() -> Toast.makeText(getApplicationContext(), message, Toast.LENGTH_SHORT).show());
     }
 
-    static String[] mimeTypes(String[] accept) {
-        Set<String> out = new LinkedHashSet<>();
-        if (accept != null) {
-            for (String group : accept) {
-                if (group == null) continue;
-                for (String raw : group.split(",")) {
-                    String t = raw.trim().toLowerCase(Locale.ROOT);
-                    if (t.isEmpty()) continue;
-                    if (t.startsWith(".")) {
-                        String m = MimeTypeMap.getSingleton().getMimeTypeFromExtension(t.substring(1));
-                        if (m != null) out.add(m);
-                    } else if (t.contains("/")) {
-                        out.add(t);
-                    }
-                }
-            }
-        }
-        return out.toArray(new String[0]);
-    }
-
-    static Uri[] pickedUris(int resultCode, Intent data) {
-        if (resultCode != RESULT_OK || data == null) return null;
-        ClipData clip = data.getClipData();
-        if (clip != null && clip.getItemCount() > 0) {
-            List<Uri> list = new ArrayList<>();
-            for (int i = 0; i < clip.getItemCount(); i++) {
-                Uri u = clip.getItemAt(i).getUri();
-                if (u != null) list.add(u);
-            }
-            if (!list.isEmpty()) return list.toArray(new Uri[0]);
-        }
-        Uri u = data.getData();
-        return u == null ? null : new Uri[]{u};
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (media != null && media.permissionResult(requestCode, grantResults)) return;
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        if (requestCode == REQ_FILE) {
-            ValueCallback<Uri[]> callback = fileCallback;
-            fileCallback = null;
-            if (callback != null) callback.onReceiveValue(pickedUris(resultCode, data));
-            return;
-        }
+        if (media != null && media.result(requestCode, resultCode, data)) return;
         super.onActivityResult(requestCode, resultCode, data);
     }
 
@@ -428,26 +386,17 @@ public class AdminActivity extends Activity {
     final class PageChrome extends WebChromeClient {
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-            if (fileCallback != null) fileCallback.onReceiveValue(null);
-            fileCallback = callback;
-            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-            i.addCategory(Intent.CATEGORY_OPENABLE);
-            String[] types = mimeTypes(params.getAcceptTypes());
-            if (types.length == 1) {
-                i.setType(types[0]);
-            } else {
-                i.setType("*/*");
-                if (types.length > 1) i.putExtra(Intent.EXTRA_MIME_TYPES, types);
-            }
-            if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-            try {
-                startActivityForResult(i, REQ_FILE);
-            } catch (ActivityNotFoundException e) {
-                fileCallback = null;
-                callback.onReceiveValue(null);
-                toast("Tidak ada aplikasi pemilih file.");
-            }
-            return true;
+            return media.choose(callback, params);
+        }
+
+        @Override
+        public void onPermissionRequest(android.webkit.PermissionRequest request) {
+            media.permission(request);
+        }
+
+        @Override
+        public void onPermissionRequestCanceled(android.webkit.PermissionRequest request) {
+            media.permissionCanceled(request);
         }
 
         @Override

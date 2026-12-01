@@ -106,7 +106,6 @@ public class MainActivity extends Activity {
 
     static final int PAPER = 0xFFF7F3E9;
     static final int INK = 0xFF1A1A1A;
-    static final int REQ_FILE = 4101;
     static final int DIALOG_THEME = android.R.style.Theme_Material_Light_Dialog_Alert;
 
     static WeakReference<MainActivity> current = new WeakReference<>(null);
@@ -122,7 +121,7 @@ public class MainActivity extends Activity {
     FrameLayout root;
     WebView web;
     ProgressBar loading;
-    ValueCallback<Uri[]> fileCallback;
+    WebMedia media;
     Object backCallback;
     boolean authPending;
     int saveSeq;
@@ -185,10 +184,7 @@ public class MainActivity extends Activity {
             for (SaveJob job : saves.values()) job.abort(this);
             saves.clear();
         }
-        if (fileCallback != null) {
-            fileCallback.onReceiveValue(null);
-            fileCallback = null;
-        }
+        if (media != null) media.close();
         if (web != null) {
             root.removeView(web);
             web.stopLoading();
@@ -233,7 +229,9 @@ public class MainActivity extends Activity {
     }
 
     void buildWebView() {
+        if (media != null) media.close();
         web = new WebView(this);
+        media = new WebMedia(this, web);
         web.setBackgroundColor(PAPER);
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         WebSettings s = web.getSettings();
@@ -787,13 +785,14 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (media != null && media.permissionResult(requestCode, grantResults)) return;
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+    }
+
+    @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        if (requestCode == REQ_FILE) {
-            ValueCallback<Uri[]> callback = fileCallback;
-            fileCallback = null;
-            if (callback != null) callback.onReceiveValue(pickedUris(resultCode, data));
-            return;
-        }
+        if (media != null && media.result(requestCode, resultCode, data)) return;
         super.onActivityResult(requestCode, resultCode, data);
     }
 
@@ -1110,26 +1109,17 @@ public class MainActivity extends Activity {
     final class PageChrome extends WebChromeClient {
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-            if (fileCallback != null) fileCallback.onReceiveValue(null);
-            fileCallback = callback;
-            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-            i.addCategory(Intent.CATEGORY_OPENABLE);
-            String[] types = mimeTypes(params.getAcceptTypes());
-            if (types.length == 1) {
-                i.setType(types[0]);
-            } else {
-                i.setType("*/*");
-                if (types.length > 1) i.putExtra(Intent.EXTRA_MIME_TYPES, types);
-            }
-            if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-            try {
-                startActivityForResult(i, REQ_FILE);
-            } catch (ActivityNotFoundException e) {
-                fileCallback = null;
-                callback.onReceiveValue(null);
-                toast("Tidak ada aplikasi pemilih file.");
-            }
-            return true;
+            return media.choose(callback, params);
+        }
+
+        @Override
+        public void onPermissionRequest(android.webkit.PermissionRequest request) {
+            media.permission(request);
+        }
+
+        @Override
+        public void onPermissionRequestCanceled(android.webkit.PermissionRequest request) {
+            media.permissionCanceled(request);
         }
 
         @Override
