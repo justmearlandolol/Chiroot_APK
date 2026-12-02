@@ -461,6 +461,7 @@ public class MainActivity extends Activity {
         String out = widenCsp(player ? stripAutoplayToast(html) : html);
         StringBuilder inject = new StringBuilder("<script>").append(configJs());
         if (player) inject.append('\n').append(GUARD_JS).append('\n').append(BRIDGE_JS);
+        inject.append('\n').append(FOCUS_JS);
         inject.append("</script>");
         int at = 0;
         Matcher head = HEAD_OPEN.matcher(out);
@@ -1599,7 +1600,9 @@ public class MainActivity extends Activity {
                     + "body { overflow-y: auto !important; }"
                     + ":focus { outline: 3px solid rgba(216,74,58,0.95) !important; outline-offset: 2px !important; }"
                     + "a, button, [role=\"button\"], input, select, textarea { min-height: 48px !important; }"
-                    + "input, textarea, select { font-size: 18px !important; }";
+                    + "input, textarea, select { font-size: 18px !important; }"
+                    + ".chiroot-tv-focus, .chiroot-tv-focus:focus { outline: 3px solid #fff !important; outline-offset: 3px !important; box-shadow: 0 0 0 3px rgba(255,255,255,.85), 0 0 14px rgba(255,255,255,.9) !important; }"
+                    + "#chiroot-tv-hint { position: fixed; top: 12px; right: 12px; z-index: 2147483647; background: rgba(26,26,26,.88); color: #fff; font: 600 13px/1.45 sans-serif; padding: 7px 14px; border-radius: 999px; pointer-events: none; max-width: 70vw; text-align: right; }";
 
     /**
      * Inyeksi head khusus TV: meta viewport tanpa zoom agar semua konten tampil
@@ -1609,6 +1612,182 @@ public class MainActivity extends Activity {
         return "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no\">"
                 + "<style id=\"chiroot-tv\">" + TV_CSS + "</style>";
     }
+
+    /**
+     * Navigasi khusus TV mirip pencet Tab di keyboard: kumpulkan semua elemen
+     * yang bisa dipilih (link, button, input, elemen role=button/onclick,
+     * termasuk menu sisi di web), lalu cycle fokusnya. Border putih
+     * (.chiroot-tv-focus) nontonin posisi fokus. Tombol Tab selalu meng-cycle;
+     * tombol Menu di remot menyalakan mode navigasi arah sehingga arrow
+     * (← ↑ → ↓) bisa pilih elemen dan Enter/DPAD_CENTER menjalankannya,
+     * Esc/Menu keluar ke mode scroll biasa.
+     */
+    static final String FOCUS_JS =
+            "(function () {\n" +
+            "  if (window.__chirootFocusNav) return;\n" +
+            "  window.__chirootFocusNav = true;\n" +
+            "  try {\n" +
+            "    var mode = false;\n" +
+            "    var list = [];\n" +
+            "    var index = -1;\n" +
+            "    var current = null;\n" +
+            "    var hint = null;\n" +
+            "    var hintTimer = null;\n" +
+            "    var rebuildTimer = null;\n" +
+            "\n" +
+            "    function keyOf(e) { return (e.key || '').toLowerCase(); }\n" +
+            "    function codeOf(e) { return e.code || ''; }\n" +
+            "    function kcOf(e) { return e.keyCode || 0; }\n" +
+            "\n" +
+            "    function visible(el) {\n" +
+            "      try {\n" +
+            "        return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);\n" +
+            "      } catch (err) { return true; }\n" +
+            "    }\n" +
+            "\n" +
+            "    function focusables() {\n" +
+            "      var out = [];\n" +
+            "      var sel = 'a[href], button, input, select, textarea, summary, [role=\"button\"], [role=\"link\"], [tabindex], [onclick]';\n" +
+            "      var nodes = document.querySelectorAll(sel);\n" +
+            "      for (var i = 0; i < nodes.length; i++) {\n" +
+            "        var el = nodes[i];\n" +
+            "        try {\n" +
+            "          if (!visible(el)) continue;\n" +
+            "          if (el.disabled) continue;\n" +
+            "          if (el.getAttribute('aria-hidden') === 'true') continue;\n" +
+            "          if (el.tagName === 'A' && !el.href) continue;\n" +
+            "          if ((el.hasAttribute('role') || el.hasAttribute('onclick')) && !el.hasAttribute('tabindex')) {\n" +
+            "            el.setAttribute('data-chiroot-tv-tab', '1');\n" +
+            "            el.setAttribute('tabindex', '0');\n" +
+            "          }\n" +
+            "          out.push(el);\n" +
+            "        } catch (err) {}\n" +
+            "      }\n" +
+            "      return out;\n" +
+            "    }\n" +
+            "\n" +
+            "    function rebuild() {\n" +
+            "      list = focusables();\n" +
+            "      if (index >= list.length) index = list.length > 0 ? list.length - 1 : -1;\n" +
+            "      if (current && list.indexOf(current) < 0) clearRing();\n" +
+            "      if (mode && !current && list.length) applyRing(list[index < 0 ? 0 : index]);\n" +
+            "    }\n" +
+            "\n" +
+            "    function scheduleRebuild() {\n" +
+            "      if (rebuildTimer) clearTimeout(rebuildTimer);\n" +
+            "      rebuildTimer = setTimeout(rebuild, 250);\n" +
+            "    }\n" +
+            "\n" +
+            "    function applyRing(el) {\n" +
+            "      if (el === current) return;\n" +
+            "      if (current) { try { current.classList.remove('chiroot-tv-focus'); } catch (err) {} }\n" +
+            "      current = el;\n" +
+            "      if (el) { try { el.classList.add('chiroot-tv-focus'); el.focus(); } catch (err) {} }\n" +
+            "    }\n" +
+            "\n" +
+            "    function clearRing() {\n" +
+            "      if (current) { try { current.classList.remove('chiroot-tv-focus'); } catch (err) {} }\n" +
+            "      current = null;\n" +
+            "    }\n" +
+            "\n" +
+            "    function showHint(on) {\n" +
+            "      if (on && !hint) {\n" +
+            "        hint = document.createElement('div');\n" +
+            "        hint.id = 'chiroot-tv-hint';\n" +
+            "        hint.textContent = 'NAVIGASI TAB: arah pilih, Enter buka, Esc/Menu keluar';\n" +
+            "        if (document.body) document.body.appendChild(hint);\n" +
+            "        else document.documentElement.appendChild(hint);\n" +
+            "      }\n" +
+            "      if (hint) hint.style.display = on ? 'block' : 'none';\n" +
+            "    }\n" +
+            "\n" +
+            "    function move(delta) {\n" +
+            "      if (!list.length) rebuild();\n" +
+            "      if (!list.length) return;\n" +
+            "      if (index < 0) index = delta > 0 ? 0 : list.length - 1;\n" +
+            "      else index = (index + delta + list.length) % list.length;\n" +
+            "      applyRing(list[index]);\n" +
+            "    }\n" +
+            "\n" +
+            "    function activate() {\n" +
+            "      var el = list[index];\n" +
+            "      if (!el) return;\n" +
+            "      try {\n" +
+            "        var tag = el.tagName;\n" +
+            "        if (tag === 'A' && el.href) { el.click(); return; }\n" +
+            "        if (tag === 'BUTTON' || el.getAttribute('role') === 'button' || el.hasAttribute('onclick')) { el.click(); return; }\n" +
+            "        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') { el.focus(); return; }\n" +
+            "        el.click();\n" +
+            "      } catch (err) {}\n" +
+            "    }\n" +
+            "\n" +
+            "    function toggleMode(on) {\n" +
+            "      mode = on;\n" +
+            "      if (mode) {\n" +
+            "        if (!list.length) rebuild();\n" +
+            "        if (list.length && index < 0) applyRing(list[0]);\n" +
+            "        showHint(true);\n" +
+            "      } else {\n" +
+            "        clearRing();\n" +
+            "        showHint(false);\n" +
+            "      }\n" +
+            "    }\n" +
+            "\n" +
+            "    function onKeyDown(e) {\n" +
+            "      try {\n" +
+            "        var k = keyOf(e);\n" +
+            "        var c = codeOf(e);\n" +
+            "        var code = kcOf(e);\n" +
+            "        if (k === 'tab' || code === 9) {\n" +
+            "          e.preventDefault();\n" +
+            "          e.stopPropagation();\n" +
+            "          if (!list.length) rebuild();\n" +
+            "          if (list.length) move(1);\n" +
+            "          return;\n" +
+            "        }\n" +
+            "        if (k === 'escape' || code === 27) {\n" +
+            "          if (mode) toggleMode(false);\n" +
+            "          return;\n" +
+            "        }\n" +
+            "        if (code === 82 || c === 'menu') {\n" +
+            "          e.preventDefault();\n" +
+            "          e.stopPropagation();\n" +
+            "          toggleMode(!mode);\n" +
+            "          return;\n" +
+            "        }\n" +
+            "        if (mode) {\n" +
+            "          if (k === 'arrowup' || code === 19 || c === 'arrowup') { e.preventDefault(); e.stopPropagation(); move(-1); return; }\n" +
+            "          if (k === 'arrowdown' || code === 20 || c === 'arrowdown') { e.preventDefault(); e.stopPropagation(); move(1); return; }\n" +
+            "          if (k === 'arrowleft' || code === 21 || c === 'arrowleft') { e.preventDefault(); e.stopPropagation(); move(-1); return; }\n" +
+            "          if (k === 'arrowright' || code === 22 || c === 'arrowright') { e.preventDefault(); e.stopPropagation(); move(1); return; }\n" +
+            "          if (k === 'enter' || code === 13 || code === 23 || c === 'enter') { e.preventDefault(); e.stopPropagation(); activate(); return; }\n" +
+            "          if (code === 32 || c === 'space') { e.preventDefault(); e.stopPropagation(); activate(); return; }\n" +
+            "        }\n" +
+            "      } catch (err) {}\n" +
+            "    }\n" +
+            "\n" +
+            "    document.addEventListener('keydown', onKeyDown, true);\n" +
+            "\n" +
+            "    function start() {\n" +
+            "      rebuild();\n" +
+            "      showHint(true);\n" +
+            "      if (hintTimer) clearTimeout(hintTimer);\n" +
+            "      hintTimer = setTimeout(function () { if (!mode) showHint(false); }, 4000);\n" +
+            "    }\n" +
+            "\n" +
+            "    if (document.readyState === 'loading') {\n" +
+            "      document.addEventListener('DOMContentLoaded', start);\n" +
+            "    } else {\n" +
+            "      start();\n" +
+            "    }\n" +
+            "\n" +
+            "    try {\n" +
+            "      var mo = new MutationObserver(scheduleRebuild);\n" +
+            "      mo.observe(document.documentElement, { childList: true, subtree: true });\n" +
+            "    } catch (err) {}\n" +
+            "    window.addEventListener('resize', rebuild);\n" +
+            "  } catch (err) {}\n" +
+            "})();";
 
     static final String BACK_JS =
             "(function () {\n" +
