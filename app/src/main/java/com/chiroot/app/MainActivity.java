@@ -45,6 +45,7 @@ import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -186,6 +187,7 @@ public class MainActivity extends Activity {
         }
         if (media != null) media.close();
         if (web != null) {
+            CookieManager.getInstance().flush();
             root.removeView(web);
             web.stopLoading();
             web.destroy();
@@ -244,11 +246,15 @@ public class MainActivity extends Activity {
         s.setSupportMultipleWindows(false);
         s.setJavaScriptCanOpenWindowsAutomatically(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        TvSupport.tuneSettings(s, TvSupport.isTv(this));
         userAgent = s.getUserAgentString();
         if (Build.VERSION.SDK_INT >= 26) {
             web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         }
         CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+        TvSupport.tuneWebView(web);
+        web.requestFocus();
         web.addJavascriptInterface(new Bridge(), "ChirootAndroid");
         web.setWebViewClient(new PageClient());
         web.setWebChromeClient(new PageChrome());
@@ -287,6 +293,19 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         handleBack();
+    }
+
+    /**
+     * Arahkan tombol D-pad / remote ke konten web saat WebView sedang fokus,
+     * sehingga pengguliran dan pemilihan elemen web tetap responsif di TV
+     * tanpa aksi "menekan acak".
+     */
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (web != null && web.hasFocus() && web.dispatchKeyEvent(event)) {
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     void handleBack() {
@@ -451,7 +470,7 @@ public class MainActivity extends Activity {
             Matcher root = HTML_OPEN.matcher(out);
             if (root.find()) at = root.end();
         }
-        return out.substring(0, at) + inject + out.substring(at);
+        return out.substring(0, at) + tvHead() + inject + out.substring(at);
     }
 
     static Charset charsetOf(String type) {
@@ -1568,6 +1587,27 @@ public class MainActivity extends Activity {
         public int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) {
             return 0;
         }
+    }
+
+    /**
+     * Gaya khusus TV: viewport tanpa zoom (resolusi penuh), fokus elemen yang
+     * jelas agar navigasi remote terlihat pasti, dan target sentuh yang lebih
+     * besar agar tidak salah pencet.
+     */
+    static final String TV_CSS =
+            "html, body { margin: 0 !important; padding: 0 !important; width: 100% !important; box-sizing: border-box !important; overflow-x: hidden !important; }"
+                    + "body { overflow-y: auto !important; }"
+                    + ":focus { outline: 3px solid rgba(216,74,58,0.95) !important; outline-offset: 2px !important; }"
+                    + "a, button, [role=\"button\"], input, select, textarea { min-height: 48px !important; }"
+                    + "input, textarea, select { font-size: 18px !important; }";
+
+    /**
+     * Inyeksi head khusus TV: meta viewport tanpa zoom agar semua konten tampil
+     * utuh di layar, plus gaya fokus untuk navigasi remote yang jelas.
+     */
+    static String tvHead() {
+        return "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no\">"
+                + "<style id=\"chiroot-tv\">" + TV_CSS + "</style>";
     }
 
     static final String BACK_JS =
