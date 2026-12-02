@@ -15,6 +15,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -110,6 +111,7 @@ public class AdminActivity extends Activity {
         }
         if (media != null) media.close();
         if (web != null) {
+            CookieManager.getInstance().flush();
             root.removeView(web);
             web.stopLoading();
             web.destroy();
@@ -168,8 +170,12 @@ public class AdminActivity extends Activity {
         s.setSupportMultipleWindows(false);
         s.setJavaScriptCanOpenWindowsAutomatically(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        TvSupport.tuneSettings(s, TvSupport.isTv(this));
         userAgent = s.getUserAgentString();
         CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+        TvSupport.tuneWebView(web);
+        web.requestFocus();
         web.setWebViewClient(new PageClient());
         web.setWebChromeClient(new PageChrome());
         web.setDownloadListener((url, userAgent, disposition, mimeType, length) -> {
@@ -207,6 +213,19 @@ public class AdminActivity extends Activity {
     @Override
     public void onBackPressed() {
         handleBack();
+    }
+
+    /**
+     * Arahkan tombol D-pad / remote ke konten web saat WebView sedang fokus,
+     * sehingga pengguliran dan pemilihan elemen web tetap responsif di TV
+     * tanpa aksi "menekan acak".
+     */
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (web != null && web.hasFocus() && web.dispatchKeyEvent(event)) {
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     void handleBack() {
