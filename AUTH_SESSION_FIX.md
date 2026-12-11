@@ -28,7 +28,8 @@ When the bridge is installed, secure-storage write/migration failures do not fal
 
 - Existing workflow inspected: `.github/workflows/main.yml` (`Build APK Chiroot`). It uses JDK 21 and ubuntu-24.04; it previously relied on the runner's implicit Android SDK and built release APK without running unit tests.
 - Workflow now explicitly installs Android SDK platform 36/build-tools 36.0.0, runs `testDebugUnitTest assembleRelease`, and verifies APK signing and package ID.
-- **GitHub Actions run ID:** none for this work. The changes remain uncommitted/unpushed, and `workflow_dispatch` checks out the remote branch rather than this local worktree. Dispatching it now would not test these changes. No CI result is claimed.
+- First branch Actions attempt: run `48774619816` failed in `Siapkan Android SDK 36` before SDK provisioning/build. Its check annotation reported `android-actions/setup-android@v3` targeted Node.js 20 while the runner forced Node.js 24; updated the action to `v4.0.4` (Node.js 24) for the retry. No Gradle/JUnit result is available from that attempt.
+- Retry run ID and results: pending dispatch after the runtime update is pushed; no Gradle/JUnit success is claimed yet.
 - `git diff --check`: passed.
 - Auth adapter extraction + `node --check`: passed.
 - Node mock-bridge smoke checks for native restore, legacy migration, expired-session rejection, and fail-closed storage writes: passed (these do not replace Android tests).

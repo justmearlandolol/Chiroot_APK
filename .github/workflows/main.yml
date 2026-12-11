@@ -32,7 +32,7 @@ jobs:
           cache: gradle
 
       - name: Siapkan Android SDK 36
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4.0.4
 
       - name: Pastikan Android SDK yang dibutuhkan tersedia
         run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
