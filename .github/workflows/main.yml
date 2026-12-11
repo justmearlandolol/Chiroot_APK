@@ -31,6 +31,12 @@ jobs:
           java-version: '21'
           cache: gradle
 
+      - name: Siapkan Android SDK 36
+        uses: android-actions/setup-android@v3
+
+      - name: Pastikan Android SDK yang dibutuhkan tersedia
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
       - name: Pasang kunci pribadi (kalau Secrets diisi)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -57,13 +63,15 @@ jobs:
         run: |
           sed -i 's/\r$//' gradlew
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace
+          ./gradlew testDebugUnitTest assembleRelease --no-daemon --stacktrace
 
       - name: Siapkan Chiroot.apk
         run: |
           cp app/build/outputs/apk/release/Chiroot-release.apk Chiroot.apk
-          TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-          "$TOOLS/apksigner" verify --print-certs Chiroot.apk | grep -E "Signer #1 certificate (DN|SHA-256)" || true
+          TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          test -s Chiroot.apk
+          "$TOOLS/apksigner" verify --verbose --print-certs Chiroot.apk
+          "$TOOLS/aapt" dump badging Chiroot.apk | grep -F "package: name='com.chiroot.app'"
           {
             echo "## APK Chiroot siap"
             echo ""
@@ -81,6 +89,7 @@ jobs:
           retention-days: 30
 
       - name: Terbitkan ke Releases (link download tetap)
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}

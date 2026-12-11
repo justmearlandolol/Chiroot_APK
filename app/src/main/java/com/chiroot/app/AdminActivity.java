@@ -176,6 +176,7 @@ public class AdminActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
         TvSupport.tuneWebView(web);
         web.requestFocus();
+        AuthSessionBridge.install(web, this);
         web.setWebViewClient(new PageClient());
         web.setWebChromeClient(new PageChrome());
         web.setDownloadListener((url, userAgent, disposition, mimeType, length) -> {
