@@ -44,6 +44,7 @@ import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -1089,6 +1090,7 @@ public class MainActivity extends Activity {
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             if (view == web) {
+                Log.i("ChirootAuth", "webview_page:load_started");
                 PlaybackService.halt();
                 showLoading();
             }
@@ -1103,13 +1105,19 @@ public class MainActivity extends Activity {
 
         @Override
         public void onPageFinished(WebView view, String url) {
-            if (view == web) hideLoading();
+            if (view == web) {
+                Log.i("ChirootAuth", "webview_page:load_finished");
+                hideLoading();
+            }
             super.onPageFinished(view, url);
         }
 
         @Override
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-            if (view == web && request.isForMainFrame()) hideLoading();
+            if (view == web && request.isForMainFrame()) {
+                Log.w("ChirootAuth", "webview_page:main_frame_load_error:" + error.getErrorCode());
+                hideLoading();
+            }
             super.onReceivedError(view, request, error);
         }
 
@@ -1825,19 +1833,24 @@ public class MainActivity extends Activity {
             "  if(!B||typeof B.postMessage!=='function') return;\n" +
             "  var s; try{s=window.localStorage;}catch(e){return;}\n" +
             "  var p=Storage.prototype, get=p.getItem, set=p.setItem, remove=p.removeItem, clear=p.clear;\n" +
-            "  var pending={},seq=0,expiresAt=0,expiredAtBoot=false,migration=null;\n" +
+            "  var pending={},seq=0,expiresAt=0,expiredAtBoot=false,migration=null,readLogged=false;\n" +
+            "  function diag(code){try{B.postMessage(JSON.stringify({id:String(++seq),action:'diagnostic',code:code}));}catch(e){}}\n" +
             "  function ask(action,key,value){return new Promise(function(resolve,reject){var id=String(++seq),timer=window.setTimeout(function(){delete pending[id];reject(new Error('native storage timeout'));},8000);pending[id]=function(reply){window.clearTimeout(timer);resolve(reply);};var m={id:id,action:action};if(key)m.key=key;if(value!==undefined)m.value=value;try{B.postMessage(JSON.stringify(m));}catch(e){window.clearTimeout(timer);delete pending[id];reject(e);}});}\n" +
             "  B.onmessage=function(e){try{var r=JSON.parse(e.data||'{}'),f=pending[String(r.id)];if(f){delete pending[String(r.id)];f(r);}}catch(x){}};\n" +
             "  function rawRemove(){try{remove.call(s,K);}catch(e){}}\n" +
-            "  var statePromise=ask('snapshot').then(function(r){var st=r.snapshot||{status:'none'};if(st.status==='active'&&st.key===K)expiresAt=Number(st.expiresAt)||0;else if(st.status==='expired'){expiredAtBoot=true;rawRemove();}return st;}).catch(function(){return {status:'none'};});\n" +
-            "  function renewState(){statePromise=ask('snapshot').then(function(r){var st=r.snapshot||{status:'none'};expiresAt=st.status==='active'?Number(st.expiresAt)||0:0;return st;}).catch(function(){return {status:'none'};});return statePromise;}\n" +
-            "  p.getItem=function(k){if(this!==s||String(k)!==K)return get.call(this,k);return statePromise.then(function(st){if(st.status==='active'&&st.key===K){if(expiresAt&&Date.now()>=expiresAt){rawRemove();expiresAt=0;return ask('remove',K).then(function(){return null;});}rawRemove();return st.session;}if(st.status==='expired'){rawRemove();return null;}if(expiredAtBoot)return null;var old=get.call(s,K);if(!old)return null;if(!migration){migration=ask('put',K,old).then(function(r){if(r.ok){rawRemove();return renewState().then(function(next){return next.status==='active'?next.session:null;});}rawRemove();return null;}).catch(function(){rawRemove();return renewState().then(function(next){return next.status==='active'?next.session:null;}).catch(function(){return null;});});}return migration;});};\n" +
-            "  p.setItem=function(k,v){if(this!==s||String(k)!==K)return set.call(this,k,v);v=String(v);try{var x=JSON.parse(v);if(!x||!x.access_token||!x.refresh_token){return ask('remove',K).then(function(){expiresAt=0;rawRemove();return undefined;});}}catch(e){return ask('remove',K).then(function(){expiresAt=0;rawRemove();return undefined;});}return ask('put',K,v).then(function(r){if(!r.ok)throw new Error('secure session storage unavailable');rawRemove();return renewState().then(function(){return undefined;});});};\n" +
-            "  p.removeItem=function(k){if(this!==s||String(k)!==K)return remove.call(this,k);expiresAt=0;rawRemove();return ask('remove',K).catch(function(){});};\n" +
+            "  function isSupabaseAuthKey(k){return /^sb-[a-z0-9]+-auth-token$/.test(String(k));}\n" +
+            "  diag('adapter_initialized');\n" +
+            "  var statePromise=ask('snapshot').then(function(r){var st=r.snapshot||{status:'error'};if(st.status==='active'&&st.key===K){expiresAt=Number(st.expiresAt)||0;diag('initial_session_record_present');}else if(st.status==='expired'){expiredAtBoot=true;rawRemove();diag('initial_session_expired');}else if(st.status==='none'){diag('initial_no_session');}else{diag('initial_restore_error');}return st;}).catch(function(){diag('initial_restore_error');return {status:'error'};});\n" +
+            "  function renewState(){statePromise=ask('snapshot').then(function(r){var st=r.snapshot||{status:'error'};expiresAt=st.status==='active'?Number(st.expiresAt)||0:0;return st;}).catch(function(){return {status:'error'};});return statePromise;}\n" +
+            "  p.getItem=function(k){if(this!==s||String(k)!==K){if(this===s&&isSupabaseAuthKey(k))diag('supabase_storage_key_mismatch');return get.call(this,k);}if(!readLogged){readLogged=true;diag('supabase_storage_read_started');}return statePromise.then(function(st){if(st.status==='error'){diag('initial_restore_error');throw new Error('native session restoration failed');}if(st.status==='active'&&st.key===K){if(expiresAt&&Date.now()>=expiresAt){rawRemove();expiresAt=0;return ask('remove',K).then(function(){return null;});}rawRemove();diag('supabase_storage_read_restored');return st.session;}if(st.status==='expired'){rawRemove();diag('initial_session_expired');return null;}if(expiredAtBoot)return null;var old=get.call(s,K);if(!old){diag('supabase_storage_read_empty');return null;}if(!migration){migration=ask('put',K,old).then(function(r){if(r.ok){rawRemove();return renewState().then(function(next){return next.status==='active'?next.session:null;});}rawRemove();return null;}).catch(function(){rawRemove();return renewState().then(function(next){return next.status==='active'?next.session:null;}).catch(function(){return null;});});}return migration;});};\n" +
+            "  p.setItem=function(k,v){if(this!==s||String(k)!==K){if(this===s&&isSupabaseAuthKey(k))diag('supabase_storage_key_mismatch');return set.call(this,k,v);}v=String(v);try{var x=JSON.parse(v);if(!x||!x.access_token||!x.refresh_token){return ask('remove',K).then(function(){expiresAt=0;rawRemove();return undefined;});}}catch(e){return ask('remove',K).then(function(){expiresAt=0;rawRemove();return undefined;});}return ask('put',K,v).then(function(r){if(!r.ok)throw new Error('secure session storage unavailable');rawRemove();return renewState().then(function(){return undefined;});});};\n" +
+            "  p.removeItem=function(k){if(this!==s||String(k)!==K){if(this===s&&isSupabaseAuthKey(k))diag('supabase_storage_key_mismatch');return remove.call(this,k);}expiresAt=0;rawRemove();return ask('remove',K).catch(function(){});};\n" +
             "  p.clear=function(){if(this!==s)return clear.call(this);expiresAt=0;return ask('clear').catch(function(){}).then(function(){return clear.call(s);});};\n" +
-            "  window.__chirootSecureAuth=true;\n" +
+            "  window.__chirootSecureAuth=true;diag('supabase_storage_adapter_installed');\n" +
             "  function checkExpiry(){if(!expiresAt||Date.now()<expiresAt)return;expiresAt=0;rawRemove();ask('remove',K).catch(function(){}).then(function(){if(document.readyState!=='loading'){document.documentElement.style.visibility='hidden';location.reload();}});}\n" +
             "  window.setInterval(checkExpiry,30000);document.addEventListener('visibilitychange',checkExpiry);\n" +
+            "  window.addEventListener('error',function(){diag('page_javascript_error');});\n" +
+            "  window.addEventListener('unhandledrejection',function(){diag('page_unhandled_rejection');});\n" +
             "})();";
 
     static final String BRIDGE_JS =

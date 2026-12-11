@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import android.util.Log;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -22,6 +23,7 @@ import javax.crypto.spec.GCMParameterSpec;
  * token refresh; this class only supplies the storage adapter.
  */
 final class AuthSessionStore {
+    private static final String TAG = "ChirootAuth";
     static final long SESSION_LIFETIME_MS = AuthSessionPolicy.SESSION_LIFETIME_MS;
     private static final String PREFS = "chiroot_encrypted_auth";
     private static final String ALIAS = "chiroot_supabase_auth_aes_gcm_v1";
@@ -51,9 +53,13 @@ final class AuthSessionStore {
     }
 
     synchronized String snapshotJson() {
+        boolean hadEncryptedRecord = preferences.contains(VALUE);
         Record record = readRecord();
-        if (record == null) return "{\"status\":\"none\"}";
+        if (record == null) {
+            return hadEncryptedRecord ? "{\"status\":\"error\"}" : "{\"status\":\"none\"}";
+        }
         if (isExpired(record.expiresAt, System.currentTimeMillis())) {
+            Log.i(TAG, "session_restore:expired");
             clear();
             return "{\"status\":\"expired\",\"key\":" + JSONObject.quote(record.key) + "}";
         }
@@ -156,6 +162,7 @@ final class AuthSessionStore {
             }
             return new Record(key, session, loginAt, expiresAt);
         } catch (Exception e) {
+            Log.e(TAG, "session_restore:decrypt_failed:" + e.getClass().getSimpleName());
             clear();
             return null;
         }
@@ -179,6 +186,7 @@ final class AuthSessionStore {
             System.arraycopy(encrypted, 0, packed, iv.length, encrypted.length);
             return preferences.edit().putString(VALUE, Base64.encodeToString(packed, Base64.NO_WRAP)).commit();
         } catch (Exception e) {
+            Log.e(TAG, "session_store:encrypt_failed:" + e.getClass().getSimpleName());
             return false;
         }
     }

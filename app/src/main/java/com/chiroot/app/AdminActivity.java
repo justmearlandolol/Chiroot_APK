@@ -34,6 +34,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.util.Log;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ProgressBar;
@@ -367,7 +368,10 @@ public class AdminActivity extends Activity {
 
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
-            if (view == web) showLoading();
+            if (view == web) {
+                Log.i("ChirootAuth", "admin_webview_page:load_started");
+                showLoading();
+            }
             super.onPageStarted(view, url, favicon);
         }
 
@@ -379,13 +383,19 @@ public class AdminActivity extends Activity {
 
         @Override
         public void onPageFinished(WebView view, String url) {
-            if (view == web) hideLoading();
+            if (view == web) {
+                Log.i("ChirootAuth", "admin_webview_page:load_finished");
+                hideLoading();
+            }
             super.onPageFinished(view, url);
         }
 
         @Override
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-            if (view == web && request.isForMainFrame()) hideLoading();
+            if (view == web && request.isForMainFrame()) {
+                Log.w("ChirootAuth", "admin_webview_page:main_frame_load_error:" + error.getErrorCode());
+                hideLoading();
+            }
             super.onReceivedError(view, request, error);
         }
 
